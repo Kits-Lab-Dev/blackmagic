@@ -46,6 +46,7 @@ option(
 		'lattice',
 		'lpc',
 		'mm32',
+		'niiet',
 		'nrf',
 		'nxp',
 		'puya',

@@ -121,6 +121,7 @@ bool riscv32_probe(target_s *const target)
 		PROBE(rp2350_probe);
 		break;
 	case JEP106_MANUFACTURER_CLOUDBEAR:
+		PROBE(niiet_probe);
 		break;
 	case JEP106_MANUFACTURER_WCH:
 		PROBE(ch32v003x_probe);
