@@ -726,8 +726,10 @@ int32_t semihosting_elapsed(target_s *const target, const semihosting_s *const r
 	 * Acquire platform ticks (even if uint32_t ATM).
 	 * BMP: SysTicks. This is faster (on-probe) than talking to GDB.
 	 * BMDA: gettimeofday() as milliseconds.
+	 * Take the current runtime in milliseconds and divide
+	 * by the factor of how many milliseconds each tick takes.
 	 */
-	const uint64_t elapsed = platform_time_ms();
+	const uint64_t elapsed = platform_time_ms() / BMD_MS_PER_SYSTICK;
 	/* Write the elapsed ticks to the target as a pair of uint32_t in LE order per ABI */
 	return target_mem32_write(target, block_taddr, &elapsed, sizeof(elapsed)) ? -1 : 0;
 }
