@@ -35,10 +35,17 @@
 #include "jep106.h"
 #include "gdb_packet.h"
 
+/* archid contains 0x136 (310), impl = 6. CloudBEAR BM-310S6. */
+#define K1921VG015_BM310_ARCHID 0x806d0136U
+#define K1921VG015_BM310_IMPLID 0x6U
+
 #define PMUSYS_CHIPID_K1921VG015 0xdeadbee0U
 #define PMUSYS_BASE              0x3000f000U
 #define PMUSYS_SERVCTL           (PMUSYS_BASE + 0x104U)
 #define PMUSYS_CHIPID            (PMUSYS_BASE + 0x100U)
+
+#define K1921VG015_DEBUGROM_BASE 0x00000800U
+#define K1921VG015_DEBUGROM_SIZE 0x800U
 
 #define K1921VG015_SRAM0_AHB_BASE 0x40000000U
 #define K1921VG015_SRAM1_AHB_BASE 0x10000000U
@@ -52,6 +59,15 @@
 
 bool niiet_probe(target_s *target)
 {
+	const riscv_hart_s *hart = (riscv_hart_s *)target->priv;
+	/* misa = 0x00103124: RV32IMFCN with User mode */
+	if (hart->extensions !=
+		(RV_ISA_EXT_INTEGER | RV_ISA_EXT_MUL_DIV_INT | RV_ISA_EXT_SINGLE_FLOAT | RV_ISA_EXT_COMPRESSED |
+			RV_ISA_EXT_USER_INTERRUPTS | (1U << 20U)))
+		return false;
+	if (hart->archid != K1921VG015_BM310_ARCHID && hart->implid != K1921VG015_BM310_IMPLID)
+		return false;
+
 	uint32_t chipid = target_mem32_read32(target, PMUSYS_CHIPID);
 	chipid &= 0xfffffff0U; /* Mask revision bits */
 	if (chipid != PMUSYS_CHIPID_K1921VG015)
@@ -61,6 +77,8 @@ bool niiet_probe(target_s *target)
 	/* SRAM0 also has TCM-A & TCM-B alias. */
 	target_add_ram32(target, K1921VG015_SRAM0_AHB_BASE, K1921VG015_SRAM0_SIZE);
 	target_add_ram32(target, K1921VG015_SRAM1_AHB_BASE, K1921VG015_SRAM1_SIZE);
+	/* Debug ROM */
+	target_add_rom32(target, K1921VG015_DEBUGROM_BASE, K1921VG015_DEBUGROM_SIZE);
 	/* Flash driver: TODO */
 	target_add_rom32(target, MFLASH_BANK_ADDR, MFLASH_PAGE_SIZE * MFLASH_PAGE_COUNT);
 	return true;
