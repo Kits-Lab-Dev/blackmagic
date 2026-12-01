@@ -44,6 +44,18 @@
 #define PMUSYS_SERVCTL           (PMUSYS_BASE + 0x104U)
 #define PMUSYS_CHIPID            (PMUSYS_BASE + 0x100U)
 
+#define MFLASH_BASE  0x3000d000U
+#define MFLASH_ADDR  (MFLASH_BASE + 0x00U)
+#define MFLASH_DATA0 (MFLASH_BASE + 0x04U)
+#define MFLASH_CMD   (MFLASH_BASE + 0x44U)
+#define MFLASH_STAT  (MFLASH_BASE + 0x48U)
+
+#define MFLASH_CMD_WR    (1U << 1U)
+#define MFLASH_CMD_ERSEC (1U << 2U)
+#define MFLASH_CMD_KEY   0xc0de0000U
+
+#define MFLASH_STAT_BUSY (1U << 0U)
+
 #define K1921VG015_DEBUGROM_BASE 0x00000800U
 #define K1921VG015_DEBUGROM_SIZE 0x800U
 
@@ -56,6 +68,27 @@
 #define MFLASH_BANK_ADDR  0x80000000U
 #define MFLASH_PAGE_SIZE  4096U
 #define MFLASH_PAGE_COUNT 256U
+
+static bool k1921vg015_flash_erase(target_flash_s *flash, target_addr_t addr, size_t len);
+static bool k1921vg015_flash_write(target_flash_s *flash, target_addr_t dest, const void *src, size_t len);
+
+static void k1921vg015_add_flash(target_s *const target, const target_addr_t addr, const size_t length)
+{
+	target_flash_s *flash = calloc(1, sizeof(*flash));
+	if (!flash) { /* calloc failed: heap exhaustion */
+		DEBUG_ERROR("calloc: failed in %s\n", __func__);
+		return;
+	}
+
+	flash->start = addr;
+	flash->length = length;
+	flash->blocksize = MFLASH_PAGE_SIZE;
+	flash->erase = k1921vg015_flash_erase;
+	flash->write = k1921vg015_flash_write;
+	flash->writesize = 16U;
+	flash->erased = 0xffU;
+	target_add_flash(target, flash);
+}
 
 bool niiet_probe(target_s *target)
 {
@@ -79,7 +112,55 @@ bool niiet_probe(target_s *target)
 	target_add_ram32(target, K1921VG015_SRAM1_AHB_BASE, K1921VG015_SRAM1_SIZE);
 	/* Debug ROM */
 	target_add_rom32(target, K1921VG015_DEBUGROM_BASE, K1921VG015_DEBUGROM_SIZE);
-	/* Flash driver: TODO */
-	target_add_rom32(target, MFLASH_BANK_ADDR, MFLASH_PAGE_SIZE * MFLASH_PAGE_COUNT);
+	/* Flash driver: direct register writes */
+	k1921vg015_add_flash(target, MFLASH_BANK_ADDR, MFLASH_PAGE_SIZE * MFLASH_PAGE_COUNT);
 	return true;
+}
+
+static bool k1921vg015_flash_waitdone(target_s *target, platform_timeout_s *const timeout)
+{
+	uint32_t status = MFLASH_STAT_BUSY;
+	while (status & MFLASH_STAT_BUSY) {
+		status = target_mem32_read32(target, MFLASH_STAT);
+		if (target_check_error(target)) {
+			DEBUG_ERROR("Lost communications with target\n");
+			return false;
+		}
+		if (timeout) {
+			target_print_progress(timeout);
+			if (platform_timeout_is_expired(timeout)) {
+				DEBUG_ERROR("Flash timeout\n");
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+static bool k1921vg015_flash_erase(target_flash_s *flash, target_addr_t addr, size_t len)
+{
+	(void)len;
+	target_s *const target = flash->t;
+	const uint32_t page_size = flash->blocksize;
+	const uint32_t page = (addr - flash->start) / page_size * page_size;
+
+	target_mem32_write32(target, MFLASH_ADDR, page);
+	target_mem32_write32(target, MFLASH_CMD, MFLASH_CMD_KEY | MFLASH_CMD_ERSEC);
+
+	/* Page/mass erase: 160ms */
+	platform_delay(50U);
+	platform_timeout_s timeout;
+	platform_timeout_set(&timeout, 500U);
+	return k1921vg015_flash_waitdone(target, &timeout);
+}
+
+static bool k1921vg015_flash_write(target_flash_s *flash, target_addr_t dest, const void *src, size_t len)
+{
+	target_s *target = flash->t;
+	target_mem32_write32(target, MFLASH_ADDR, dest);
+	target_mem32_write(target, MFLASH_DATA0, src, len);
+	target_mem32_write32(target, MFLASH_CMD, MFLASH_CMD_KEY | MFLASH_CMD_WR);
+
+	/* 16-byte write: 16us */
+	return k1921vg015_flash_waitdone(target, NULL);
 }
