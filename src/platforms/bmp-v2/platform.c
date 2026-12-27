@@ -425,7 +425,7 @@ void platform_request_boot(void)
 	/* Make sure we drive the USB reset condition for at least 10ms */
 	while (!(STK_CSR & STK_CSR_COUNTFLAG))
 		continue;
-	for (size_t count = 0U; count < 10U * SYSTICKMS; ++count) {
+	for (size_t count = 0U; count < 10U * BMD_MS_PER_SYSTICK; ++count) {
 		while (!(STK_CSR & STK_CSR_COUNTFLAG))
 			continue;
 	}
