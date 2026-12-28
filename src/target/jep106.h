@@ -69,6 +69,7 @@
 #define JEP106_MANUFACTURER_RENESAS      0x423U /* Renesas */
 #define JEP106_MANUFACTURER_XILINX       0x309U /* Xilinx - Technically 0x049, but they use Ikanos Communications' code */
 #define JEP106_MANUFACTURER_FREMONT      0x80eU /* Fremont Micro Devices Ltd */
+#define JEP106_MANUFACTURER_CLOUDBEAR    0xd2dU /* CloudBEAR LLC */
 /*
  * This JEP code is used on RISC-V by GigaDevice, because
  * "Note: The Bumblebee core used for this MCU is jointly developed by Nuclei System Technology and Andes Technology."
@@ -81,11 +82,6 @@
  * Not the same company but related
  */
 #define JEP106_MANUFACTURER_WCH 0x72aU /* Nanjing Yihuo Technology */
-
-/*
- * NIIET (Voronezh), seen in the RISC-V mvendorid of the K1921VG015
- */
-#define JEP106_MANUFACTURER_NIIET 0x0d2dU /* Научно-исследовательский институт электронной техники */
 
 /*
  * This code is not listed in the JEP106 standard, but is used by some stm32f1 clones

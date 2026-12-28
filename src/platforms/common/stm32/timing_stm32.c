@@ -93,7 +93,7 @@ void platform_delay(uint32_t ms)
 
 void sys_tick_handler(void)
 {
-	time_ms += SYSTICKMS;
+	time_ms += BMD_MS_PER_SYSTICK;
 
 	if (morse_tick >= MORSECNT) {
 		if (running_status)

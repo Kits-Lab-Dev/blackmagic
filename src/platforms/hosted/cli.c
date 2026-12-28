@@ -468,6 +468,11 @@ bool scan_for_targets(const bmda_cli_options_s *const opt)
 	if (bmda_swd_scan_targetid(opt->opt_targetid))
 		return true;
 	DEBUG_ERROR("SWD scan failed!\n");
+#if CONFIG_RVSWD
+	if (bmda_rvswd_scan())
+		return true;
+	DEBUG_ERROR("RVSWD scan failed!\n");
+#endif
 	return false;
 }
 
@@ -560,6 +565,13 @@ int cl_execute(bmda_cli_options_s *opt)
 				break;
 			}
 		}
+	}
+
+	/* No supported Flash but some ROM exists */
+	if (flash_regions == 0U && rom_regions > 0U) {
+		target_rom_s *rom = target->rom;
+		opt->opt_flash_start = rom->start;
+		opt->opt_flash_size = rom->length;
 	}
 
 	if (opt->opt_flash_start == 0xffffffffU)

@@ -60,12 +60,14 @@ bool at32f43x_probe(target_s *target);
 bool ch32f1_probe(target_s *target); // will catch all the clones
 bool ch579_probe(target_s *target);
 bool efm32_probe(target_s *target);
+bool efm32xg2_probe(target_s *target);
 bool ch32v003x_probe(target_s *target);
 bool ch32vx_probe(target_s *target);
 bool gd32f1_probe(target_s *target);
 bool gd32f4_probe(target_s *target);
 bool gd32vf1_probe(target_s *target);
 bool gd32vw5_probe(target_s *target);
+bool hc32f4_probe(target_s *target);
 bool hc32l110_probe(target_s *target);
 bool imxrt_probe(target_s *target);
 bool ke04_probe(target_s *target);
@@ -78,12 +80,12 @@ bool lpc40xx_probe(target_s *target);
 bool lpc43xx_probe(target_s *target);
 bool lpc546xx_probe(target_s *target);
 bool lpc55xx_probe(target_s *target);
-bool niiet_probe(target_s *target);
 bool mm32l0xx_probe(target_s *target);
 bool mm32f3xx_probe(target_s *target);
 bool msp432e4_probe(target_s *target);
 bool msp432p4_probe(target_s *target);
 bool mspm0_probe(target_s *target);
+bool niiet_probe(target_s *target);
 bool nrf51_probe(target_s *target);
 bool nrf54l_probe(target_s *target);
 bool nrf91_probe(target_s *target);
@@ -112,7 +114,12 @@ bool stm32mp15_cm4_probe(target_s *target);
 bool stm32wb0_probe(target_s *target);
 bool stm32c5_probe(target_s *target);
 bool zynq7_probe(target_s *target);
+bool hpm_xpi_probe(target_s *target);
 
 void lpc55_dp_prepare(adiv5_debug_port_s *dp);
+
+#ifdef CONFIG_RISCV
+bool riscv_adi_gateway_dp_probe(adiv5_debug_port_s *dp);
+#endif
 
 #endif /* TARGET_TARGET_PROBE_H */

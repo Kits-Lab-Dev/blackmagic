@@ -1,0 +1,17 @@
+# WCH-Link udev rules
+SUBSYSTEM!="usb|usb_device", GOTO="wchlink_rules_end"
+ACTION!="add|change|bind", GOTO="wchlink_rules_end"
+
+# RV mode of WCH-Link, WCH-LinkE, WCH-LinkW
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="8010", MODE="0666", GROUP="uucp", TAG+="uaccess"
+# DAP mode of WCH-Link
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="8011", MODE="0666", GROUP="uucp", TAG+="uaccess"
+# DAP mode of WCH-LinkE, WCH-LinkW
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="8012", MODE="0666", GROUP="uucp", TAG+="uaccess"
+
+# IAP mode of WCH-LinkE-CH32V305
+SUBSYSTEM=="usb", ATTRS{idVendor}=="4348", ATTRS{idProduct}=="55e0", MODE="0666", GROUP="uucp", TAG+="uaccess"
+# IAP mode of WCH-LinkW-CH32V208W
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1a86", ATTRS{idProduct}=="55e0", MODE="0666", GROUP="uucp", TAG+="uaccess"
+
+LABEL="wchlink_rules_end"

@@ -13,28 +13,14 @@ when:
   - event: manual
 
 matrix:
-  # Define a matrix of all the probe platforms to get full build coverage for all the firmware possibilities
+  # Define a matrix of all the non-STM32F{1,4} probe platforms to get full
+  # build coverage for all the firmware possibilities
   BMD_PROBE:
-    - '96b_carbon'
-    - 'blackpill-f401cc'
-    - 'blackpill-f401ce'
-    - 'blackpill-f411ce'
-    - 'bluepill'
     - 'bmp-v3'
-    - 'ctxlink'
     - 'f072'
     - 'f3'
-    - 'f4discovery'
-    - 'hydrabus'
     - 'launchpad-icdi'
-    - 'bmp-v1-v2'
-    - 'bmp-v1-v2-uncommon'
-    - 'bmp-v1-v2-st-clones'
-    - 'bmp-v1-v2-riscv'
-    - 'bmp-v1-v2-remote'
-    - 'stlink'
     - 'stlinkv3'
-    - 'swlink'
 
 steps:
   # Build the firmware for a given probe platform w/ `-Werror` so warnings are errors

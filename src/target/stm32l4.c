@@ -61,9 +61,14 @@
 
 /* Memory map constants for STM32L4 */
 #define STM32L4_FLASH_BANK1_BASE    0x08000000U
-#define STM32L4_FLASH_BANK2_BASE    0x08100000U
-#define STM32L5_FLASH_BANK2_BASE    0x08040000U
-#define STM32G4_FLASH_SIZE_MAX_CAT4 (512U * 1024U) // 512kiB
+#define STM32G4_FLASH_SIZE_MAX_CAT4 (512U * 1024U) // 512KiB
+#define STM32Ux_SRAM1_BASE          0x0a000000U
+#define STM32L4_SRAM1_BASE          0x20000000U
+#define STM32L4_SRAM2_BASE          0x10000000U
+#define STM32U5_SRAM4_BASE          0x28000000U
+#define STM32U5_SRAM4_SIZE          0x00004000U
+#define STM32U5_OTP_BASE            0x0bfa0000U
+#define STM32U5_OTP_SIZE            0x00000200U
 
 /* Flash Program ad Erase Controller Register Map */
 #define STM32L4_FPEC_BASE 0x40022000U
@@ -149,10 +154,20 @@
 #define STM32U3_PWR_VOSR_R2EN      (1 << 1U)
 #define STM32U3_PWR_VOSR_R1RDY     (1 << 16U)
 
-#define STM32L4_FLAG_DUAL_BANK 0x80U
-
 /* TODO: add block size constants for other MCUs */
-#define STM32U5_FLASH_BLOCK_SIZE 0x2000U
+#define STM32G4_FLASH_DUAL_BLOCK_SIZE   0x00000800U
+#define STM32G4_FLASH_SINGLE_BLOCK_SIZE 0x00001000U
+#define STM32L4_FLASH_BLOCK_SIZE        0x00000800U
+#define STM32L4_FLASH_DUAL_BLOCK_SIZE   0x00001000U
+#define STM32L4_FLASH_SINGLE_BLOCK_SIZE 0x00002000U
+#define STM32L5_FLASH_DUAL_BLOCK_SIZE   0x00000800U
+#define STM32L5_FLASH_SINGLE_BLOCK_SIZE 0x00001000U
+#define STM32U3_FLASH_DUAL_BLOCK_SIZE   0x00001000U
+#define STM32U3_FLASH_SINGLE_BLOCK_SIZE 0x00002000U /* Guessed from the behaviour of the other parts */
+#define STM32U5_FLASH_DUAL_BLOCK_SIZE   0x00002000U
+#define STM32U5_FLASH_SINGLE_BLOCK_SIZE 0x00004000U /* Guessed from the behaviour of the other parts */
+#define STM32WBxx_FLASH_BLOCK_SIZE      0x00001000U
+#define STM32WB1x_FLASH_BLOCK_SIZE      0x00000800U
 
 /*
  * This first block of devices uses the AP part number, as that matches the DBGMCU
@@ -234,12 +249,14 @@
 static bool stm32l4_cmd_erase_bank1(target_s *target, int argc, const char **argv);
 static bool stm32l4_cmd_erase_bank2(target_s *target, int argc, const char **argv);
 static bool stm32l4_cmd_option(target_s *target, int argc, const char **argv);
+static bool stm32l4_cmd_otp(target_s *target, int argc, const char **argv);
 static bool stm32l4_cmd_uid(target_s *target, int argc, const char **argv);
 
 const command_s stm32l4_cmd_list[] = {
-	{"erase_bank1", stm32l4_cmd_erase_bank1, "Erase entire bank1 flash memory"},
-	{"erase_bank2", stm32l4_cmd_erase_bank2, "Erase entire bank2 flash memory"},
+	{"erase_bank1", stm32l4_cmd_erase_bank1, "Erase entire bank1 Flash memory"},
+	{"erase_bank2", stm32l4_cmd_erase_bank2, "Erase entire bank2 Flash memory"},
 	{"option", stm32l4_cmd_option, "Manipulate option bytes"},
+	{"otp", stm32l4_cmd_otp, "Program OTP memory slots"},
 	{"uid", stm32l4_cmd_uid, "Print unique device ID"},
 	{NULL, NULL, NULL},
 };
@@ -261,21 +278,15 @@ typedef enum stm32l4_family {
 	STM32L4_FAMILY_U3xx,
 } stm32l4_family_e;
 
-/*
- * XXX: Recommend augmenting this structure with flash block size,
- * which would get rid of the hard-coded magic numbers in
- * stm32l4_attach, but I have not implemented that yet
- */
 typedef struct stm32l4_device_info {
 	const char *designator;
 	uint16_t sram1; /* Normal SRAM mapped at 0x20000000 */
 	uint16_t sram2; /* SRAM at 0x10000000, mapped after sram1 (not L47) */
 	uint16_t sram3; /* SRAM mapped after SRAM1 and SRAM2 */
-	uint8_t flags;  /* Only STM32L4_FLAG_DUAL_BANK is evaluated for now. */
 	uint16_t device_id;
 	stm32l4_family_e family;
 	const uint32_t *flash_regs_map;
-	const uint32_t flash_size_reg;
+	uint32_t flash_size_reg;
 } stm32l4_device_info_s;
 
 typedef struct stm32l4_flash {
@@ -290,7 +301,7 @@ typedef struct stm32l4_priv {
 typedef struct stm32l4_option_bytes_info {
 	const uint8_t *offsets;
 	const uint32_t *default_values;
-	const uint8_t word_count;
+	uint8_t word_count;
 } stm32l4_option_bytes_info_s;
 
 typedef enum stm32l4_flash_reg {
@@ -341,7 +352,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L41x",
 		.sram1 = 32U,
 		.sram2 = 8U,
-		.flags = 2U,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -351,7 +361,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L43x",
 		.sram1 = 48U,
 		.sram2 = 16U,
-		.flags = 2U,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -361,7 +370,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L45x",
 		.sram1 = 128U,
 		.sram2 = 32U,
-		.flags = 2U,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -371,7 +379,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L47x",
 		.sram1 = 96U,
 		.sram2 = 32U,
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -381,7 +388,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L49x",
 		.sram1 = 256U,
 		.sram2 = 64U,
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -392,7 +398,16 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.sram1 = 192U,
 		.sram2 = 64U,
 		.sram3 = 384U,
-		.flags = 3U | STM32L4_FLAG_DUAL_BANK,
+		.flash_regs_map = stm32l4_flash_regs_map,
+		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
+	},
+	{
+		.device_id = ID_STM32L4P,
+		.family = STM32L4_FAMILY_L4Rx,
+		.designator = "STM32L4Ox",
+		.sram1 = 128U,
+		.sram2 = 64U,
+		.sram3 = 128U,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -411,7 +426,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32G47",
 		.sram1 = 96U, /* SRAM1 and SRAM2 are mapped continuous */
 		.sram2 = 32U, /* CCM SRAM is mapped as per SRAM2 on G4 */
-		.flags = 2U,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -421,7 +435,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32G49",
 		.sram1 = 96U, /* SRAM1 and SRAM2 are mapped continuously */
 		.sram2 = 16U, /* CCM SRAM is mapped as per SRAM2 on G4 */
-		.flags = 2U,
 		.flash_regs_map = stm32l4_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -431,7 +444,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32L55",
 		.sram1 = 192U, /* SRAM1 and SRAM2 are mapped continuous */
 		.sram2 = 64U,
-		.flags = 2U,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32L5_FLASH_SIZE_REG,
 	},
@@ -440,7 +452,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U5xx,
 		.designator = "STM32U535/545",
 		.sram1 = 192U + 64U, /* SRAM1+2 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -449,7 +460,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U5xx,
 		.designator = "STM32U575/585",
 		.sram1 = 192U + 64U + 512U, /* SRAM1+2+3 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -458,7 +468,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U5xx,
 		.designator = "STM32U59x/5Ax",
 		.sram1 = 786U + 64U + 832U + 832U, /* SRAM1+2+3+5 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -467,7 +476,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U5xx,
 		.designator = "STM32U5Fx/5Gx",
 		.sram1 = 786U + 64U + 832U + 832U + 512U, /* SRAM1+2+3+5+6 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -477,7 +485,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32WLxx",
 		.sram1 = 32U,
 		.sram2 = 32U,
-		.flags = 2U,
 		.flash_regs_map = stm32wl_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -487,7 +494,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32WB35/55",
 		.sram1 = 192U,
 		.sram2 = 64U,
-		.flags = 2U,
 		.flash_regs_map = stm32wb_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -497,7 +503,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.designator = "STM32WB1x",
 		.sram1 = 12U,
 		.sram2 = 36U,
-		.flags = 2U,
 		.flash_regs_map = stm32wb_flash_regs_map,
 		.flash_size_reg = STM32L4_FLASH_SIZE_REG,
 	},
@@ -506,7 +511,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U3xx,
 		.designator = "STM32U3B5/3C5",
 		.sram1 = 192U + 64U + 320U, /* SRAM1+2+3 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -515,7 +519,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U3xx,
 		.designator = "STM32U356/366",
 		.sram1 = 128U + 64U, /* SRAM1+2 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -524,7 +527,6 @@ static stm32l4_device_info_s const stm32l4_device_info[] = {
 		.family = STM32L4_FAMILY_U3xx,
 		.designator = "STM32U375/385",
 		.sram1 = 192U + 64U, /* SRAM1+2 continuous */
-		.flags = 2U | STM32L4_FLAG_DUAL_BANK,
 		.flash_regs_map = stm32l5_flash_regs_map,
 		.flash_size_reg = STM32U5_FLASH_SIZE_REG,
 	},
@@ -566,7 +568,7 @@ static const uint32_t stm32g4_default_options_values[11] = {
 	0xff00ffffU,
 	0xff00fe00U,
 	0xffffffffU,
-	0xffffffffU,
+	0x00ff0000U,
 	0xff00ffffU,
 	0xff00ffffU,
 	0xff00ff00U,
@@ -641,7 +643,7 @@ static inline uint32_t stm32l4_read_flash_size(target_s *const target)
 {
 	stm32l4_priv_s *priv = (stm32l4_priv_s *)target->target_storage;
 	const stm32l4_device_info_s *const device = priv->device;
-	return target_mem32_read16(target, device->flash_size_reg);
+	return target_mem32_read16(target, device->flash_size_reg) * 1024;
 }
 
 static inline uint32_t stm32l4_flash_read32(target_s *const target, const stm32l4_flash_reg_e reg)
@@ -687,7 +689,7 @@ static void stm32l5_flash_enable(target_s *const target)
 	target_mem32_write32(target, STM32L5_PWR_CR1, pwr_ctrl1);
 }
 
-/* stm32u3 needs to be put in VOS 1 after reset in order to flash */
+/* STM32U3 needs to be put in VOS 1 after reset in order to flash */
 static bool stm32u3_enter_flash_mode(target_s *target)
 {
 	/* Reset target on flash command */
@@ -839,7 +841,103 @@ bool stm32l4_probe(target_s *const target)
 		target->enter_flash_mode = stm32u3_enter_flash_mode;
 		target->target_options |= TOPT_NON_HALTING_MEM_IO;
 		break;
+	case ID_STM32G47:
+		target->target_options |= TOPT_NON_HALTING_MEM_IO;
+		break;
 	default:
+		break;
+	}
+
+	/* Build the RAM map */
+	if (device->family == STM32L4_FAMILY_L55x || device->family == STM32L4_FAMILY_U5xx ||
+		device->family == STM32L4_FAMILY_U3xx)
+		target_add_ram32(target, STM32Ux_SRAM1_BASE, (device->sram1 + device->sram2) * 1024U);
+	else
+		target_add_ram32(target, STM32L4_SRAM2_BASE, device->sram2 * 1024U);
+	target_add_ram32(target, STM32L4_SRAM1_BASE, stm32l4_main_sram_length(target));
+	/* Every STM32U5xx has 16 KiB of SRAM4 in SmartRun domain */
+	if (device->family == STM32L4_FAMILY_U5xx)
+		target_add_ram32(target, STM32U5_SRAM4_BASE, STM32U5_SRAM4_SIZE);
+
+	const uint16_t flash_len = stm32l4_read_flash_size(target);
+	const uint32_t options = stm32l4_flash_read32(target, STM32L4_FPEC_OPTION);
+
+	/* Now we have a base RAM map, build the Flash map */
+	switch (device->family) {
+	case STM32L4_FAMILY_L4Rx:
+		/* The Flash banking on these parts, when in dual bank mode splits the block size in half but keeps */
+		/* the memory contiguous either way.  */
+		if (options & STM32L4_OPTION_DBANK) {
+			const uint32_t bank_len = flash_len / 2U;
+			const uint32_t bank2_base = STM32L4_FLASH_BANK1_BASE + bank_len;
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32L4_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+			stm32l4_add_flash(target, bank2_base, bank_len, STM32L4_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+		} else
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32L4_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
+		break;
+	case STM32L4_FAMILY_L55x:
+		/* FIXME: Test behaviour on 256KiB devices */
+		if (options & STM32L4_OPTION_DBANK) {
+			const uint32_t bank_len = flash_len / 2U;
+			const uint32_t bank2_base = STM32L4_FLASH_BANK1_BASE + bank_len;
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32L5_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+			stm32l4_add_flash(target, bank2_base, bank_len, STM32L5_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+		} else
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32L5_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
+		break;
+	case STM32L4_FAMILY_G4xx:
+		/*
+		 * RM0440 describes G43x/G44x as Category 2, G47x/G48x as Category 3 and G49x/G4Ax as Category 4 devices
+		 * Cat 2 is always 128KiB with 2KiB pages, single bank
+		 * Cat 3 is dual bank with an option bit to choose single 512KiB bank with 4KiB pages or
+		 *     dual bank as 2x256KiB with 2KiB pages
+		 * Cat 4 is single bank with up to 512KiB of 2KiB pages
+		 */
+		if (device->device_id == ID_STM32G43) {
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32G4_FLASH_DUAL_BLOCK_SIZE, UINT32_MAX);
+		} else if (device->device_id == ID_STM32G49) {
+			/* Announce maximum possible flash length on this device */
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, STM32G4_FLASH_SIZE_MAX_CAT4,
+				STM32G4_FLASH_DUAL_BLOCK_SIZE, UINT32_MAX);
+		} else {
+			if (options & STM32L4_OPTION_DBANK) {
+				const uint32_t bank_len = flash_len / 2U;
+				const uint32_t bank2_base = STM32L4_FLASH_BANK1_BASE + bank_len;
+				stm32l4_add_flash(
+					target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32G4_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+				stm32l4_add_flash(target, bank2_base, bank_len, STM32G4_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+			} else
+				stm32l4_add_flash(
+					target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32G4_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
+		}
+		break;
+	case STM32L4_FAMILY_U3xx:
+		if (options & STM32L4_OPTION_DUALBANK) {
+			const uint32_t bank_len = flash_len / 2U;
+			const uint32_t bank2_base = STM32L4_FLASH_BANK1_BASE + bank_len;
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32U3_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+			stm32l4_add_flash(target, bank2_base, bank_len, STM32U3_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+		} else
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32U3_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
+		break;
+	case STM32L4_FAMILY_U5xx:
+		if (options & STM32L4_OPTION_DUALBANK) {
+			const uint32_t bank_len = flash_len / 2U;
+			const uint32_t bank2_base = STM32L4_FLASH_BANK1_BASE + bank_len;
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32U5_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+			stm32l4_add_flash(target, bank2_base, bank_len, STM32U5_FLASH_DUAL_BLOCK_SIZE, bank2_base);
+		} else
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32U5_FLASH_SINGLE_BLOCK_SIZE, UINT32_MAX);
+		break;
+	case STM32L4_FAMILY_WBxx:
+		if (device->device_id == ID_STM32WB1x)
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32WB1x_FLASH_BLOCK_SIZE, UINT32_MAX);
+		else
+			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32WBxx_FLASH_BLOCK_SIZE, UINT32_MAX);
+		break;
+	case STM32L4_FAMILY_L4xx:
+	case STM32L4_FAMILY_WLxx:
+		stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len, STM32L4_FLASH_BLOCK_SIZE, UINT32_MAX);
 		break;
 	}
 
@@ -861,93 +959,6 @@ static bool stm32l4_attach(target_s *const target)
 	const stm32l4_device_info_s *const device = ((stm32l4_priv_s *)target->target_storage)->device;
 	if (device->family == STM32L4_FAMILY_L55x)
 		stm32l5_flash_enable(target);
-
-	/* Free any previously built memory map */
-	target_mem_map_free(target);
-	/* And rebuild the RAM map */
-	if (device->family == STM32L4_FAMILY_L55x || device->family == STM32L4_FAMILY_U5xx ||
-		device->family == STM32L4_FAMILY_U3xx)
-		target_add_ram32(target, 0x0a000000, (device->sram1 + device->sram2) * 1024U);
-	else
-		target_add_ram32(target, 0x10000000, device->sram2 * 1024U);
-	target_add_ram32(target, 0x20000000, stm32l4_main_sram_length(target));
-	/* Every STM32U5xx has 16 KiB of SRAM4 in SmartRun domain */
-	if (device->family == STM32L4_FAMILY_U5xx)
-		target_add_ram32(target, 0x28000000, 16384U);
-
-	const uint16_t flash_len = stm32l4_read_flash_size(target);
-	const uint32_t options = stm32l4_flash_read32(target, STM32L4_FPEC_OPTION);
-
-	/* Now we have a base RAM map, rebuild the Flash map */
-	if (device->family == STM32L4_FAMILY_WBxx) {
-		if (device->device_id == ID_STM32WB1x)
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, 0x0800, UINT32_MAX);
-		else
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, 0x1000, UINT32_MAX);
-	} else if (device->family == STM32L4_FAMILY_L4Rx) {
-		/* RM0432 Rev. 2 does not mention 1MiB devices or explain DB1M.*/
-		if (options & STM32L4_OPTION_DBANK) {
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, 0x00100000, 0x1000, STM32L4_FLASH_BANK2_BASE);
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK2_BASE, 0x00100000, 0x1000, STM32L4_FLASH_BANK2_BASE);
-		} else
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, 0x00200000, 0x2000, UINT32_MAX);
-	} else if (device->family == STM32L4_FAMILY_L55x) {
-		/* FIXME: Test behaviour on 256kiB devices */
-		if (options & STM32L4_OPTION_DBANK) {
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, 0x00040000, 0x0800, STM32L5_FLASH_BANK2_BASE);
-			stm32l4_add_flash(target, STM32L5_FLASH_BANK2_BASE, 0x00040000, 0x0800, STM32L5_FLASH_BANK2_BASE);
-		} else
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, 0x00080000, 0x0800, UINT32_MAX);
-	} else if (device->family == STM32L4_FAMILY_G4xx) {
-		/*
-		 * RM0440 describes G43x/G44x as Category 2, G47x/G48x as Category 3 and G49x/G4Ax as Category 4 devices
-		 * Cat 2 is always 128kiB with 2kiB pages, single bank
-		 * Cat 3 is dual bank with an option bit to choose single 512kiB bank with 4kiB pages or
-		 *     dual bank as 2x256kiB with 2kiB pages
-		 * Cat 4 is single bank with up to 512kiB of 2kiB pages
-		 */
-		if (device->device_id == ID_STM32G43) {
-			const uint32_t bank_len = flash_len * 1024U;
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, UINT32_MAX);
-		} else if (device->device_id == ID_STM32G49) {
-			/* Announce maximum possible flash length on this device */
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, STM32G4_FLASH_SIZE_MAX_CAT4, 0x0800, UINT32_MAX);
-		} else {
-			if (options & STM32L4_OPTION_DBANK) {
-				const uint32_t bank_len = flash_len * 512U;
-				stm32l4_add_flash(
-					target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
-				stm32l4_add_flash(
-					target, STM32L4_FLASH_BANK1_BASE + bank_len, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
-			} else {
-				const uint32_t bank_len = flash_len * 1024U;
-				stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x1000, UINT32_MAX);
-			}
-		}
-	} else if (device->flags & STM32L4_FLAG_DUAL_BANK) {
-		if (options & STM32L4_OPTION_DUALBANK) {
-			const uint32_t bank_len = flash_len * 512U;
-			if (device->family == STM32L4_FAMILY_U5xx) {
-				stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, STM32U5_FLASH_BLOCK_SIZE,
-					STM32L4_FLASH_BANK1_BASE + bank_len);
-				stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE + bank_len, bank_len, STM32U5_FLASH_BLOCK_SIZE,
-					STM32L4_FLASH_BANK1_BASE + bank_len);
-			} else {
-				stm32l4_add_flash(
-					target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
-				stm32l4_add_flash(
-					target, STM32L4_FLASH_BANK1_BASE + bank_len, bank_len, 0x0800, STM32L4_FLASH_BANK1_BASE + bank_len);
-			}
-		} else {
-			const uint32_t bank_len = flash_len * 1024U;
-			stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, bank_len, 0x0800, UINT32_MAX);
-		}
-	} else
-		stm32l4_add_flash(target, STM32L4_FLASH_BANK1_BASE, flash_len * 1024U, 0x800, UINT32_MAX);
-
-	/* On STM32G47x SoC, Cortex-M4F allows SRAM access without halting */
-	if (device->device_id == ID_STM32G47)
-		target->target_options |= TOPT_NON_HALTING_MEM_IO;
 
 	/* Clear all errors in the status register. */
 	stm32l4_flash_write32(target, STM32L4_FPEC_STATUS, stm32l4_flash_read32(target, STM32L4_FPEC_STATUS));
@@ -1161,7 +1172,7 @@ static stm32l4_option_bytes_info_s stm32l4_get_opt_bytes_info(const uint16_t par
  * 0x1fff7820 0x00ff00ff 0x000000ff 0x00ff00ff 0x000000ff 0x007f007f 0xff00ffff
  * 0x1fff7828 0          0          0          0          0x000100ff 0xff00ff00
  * 0x1ffff808 0          0          0x8000ffff 0xffffffff 0x00007fff 0xffffffff
- * 0x1ffff810 0          0          0x8000ffff 0          0x00007fff 0xffffffff
+ * 0x1ffff810 0          0          0x8000ffff 0xffff0000 0x00007fff 0x00ff0000
  * 0x1ffff818 0          0          0x00ff00ff 0          0x00ff00ff 0xff00ffff
  * 0x1ffff820 0          0          0x00ff00ff 0x000000ff 0x00ff00ff 0xff00ffff
  * 0x1ffff828 0          0          0          0          0x000000ff 0xff00ff00
@@ -1235,6 +1246,65 @@ static bool stm32l4_cmd_option(target_s *const target, const int argc, const cha
 		tc_printf(target, "0x%08" PRIX32 ": 0x%08" PRIX32 "\n", addr, val);
 	}
 	return true;
+}
+
+/* Program an OTP slot with a value */
+static bool stm32l4_cmd_otp(target_s *const target, const int argc, const char **const argv)
+{
+	/* Only the STM32U5 parts are supported for now */
+	if (target->part_id != ID_STM32U535 && target->part_id != ID_STM32U575 && target->part_id != ID_STM32U59x &&
+		target->part_id != ID_STM32U5Fx) {
+		tc_printf(target, "OTP programming not implemented\n");
+		return false;
+	}
+
+	/* We're on a supported part, fantastic - now see if we've got enough arguments */
+	if (argc != 6) {
+		tc_printf(target, "usage: monitor otp <slot> <value1> <value2> <value3> <value4>\n");
+		return false;
+	}
+
+	/* Extract the slot number to write */
+	const uint32_t slot = strtoul(argv[1], NULL, 0);
+	/* Along with the 4 u32's */
+	const uint32_t value[4] = {
+		strtoul(argv[2], NULL, 0),
+		strtoul(argv[3], NULL, 0),
+		strtoul(argv[4], NULL, 0),
+		strtoul(argv[5], NULL, 0),
+	};
+	/* Validate and convert the slot number into an OTP Flash address */
+	if (slot >= 32) {
+		tc_printf(target, "Cannot program beyond OTP area\n");
+		return false;
+	}
+	const target_addr32_t address = STM32U5_OTP_BASE + (slot * 16U);
+
+	/* Unlock the FPEC for OTP programming */
+	stm32l4_flash_unlock(target);
+	/* Wait for the operation to complete and report any errors */
+	if (!stm32l4_flash_busy_wait(target, NULL)) {
+		tc_printf(target, "Unlocking failed\n");
+		return false;
+	}
+	stm32l4_flash_write32(target, STM32L4_FPEC_STATUS, stm32l4_flash_read32(target, STM32L4_FPEC_STATUS));
+
+	/* Kick off the programming operation */
+	stm32l4_flash_write32(target, STM32L4_FPEC_CTRL, STM32L4_FPEC_CTRL_PROGRAM);
+	target_mem32_write(target, address, value, sizeof(value));
+
+	/* Wait for the operation and turn off programming after */
+	const bool result = stm32l4_flash_busy_wait(target, NULL);
+	stm32l4_flash_write32(target, STM32L4_FPEC_CTRL, STM32L4_FPEC_CTRL_LOCK);
+
+	if (result) {
+		/* Display that it succeeded */
+		tc_printf(target, "Programming compete\n");
+	} else {
+		/* Dislay that it failed */
+		tc_printf(target, "Programming failed\n");
+	}
+	return result;
 }
 
 /* Read and decode Unique Device ID register of L4 and G4 */

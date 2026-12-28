@@ -56,11 +56,16 @@
 #define BOOTLOADER_ADDRESS    0x08000000U
 #define TPWR_SOFT_START_STEPS 64U
 
+#define OTP_ROM_BASE (SYSTEM_MEM_BASE + 0x00010000U)
+
+typedef struct otp_slot {
+	uint32_t data[3];
+	uint32_t magic;
+} otp_slot_s;
+
 static void gpio_init(void);
 static void power_timer_init(void);
 static void adc_init(void);
-
-int hwversion = -1;
 
 static bool cmd_switched_txrx(target_s *target, int argc, const char **argv);
 
@@ -69,9 +74,49 @@ const command_s platform_cmd_list[] = {
 	{NULL, NULL, NULL},
 };
 
+// NOLINTNEXTLINE(performance-no-int-to-ptr)
+static const otp_slot_s *const otp_rom = (const otp_slot_s *)OTP_ROM_BASE;
+
+int hwversion = -1;
+
+static const otp_slot_s *otp_find_magic(const uint32_t magic)
+{
+	/* Search for a matching slot for the magic */
+	for (size_t slot = 0; slot < 32; ++slot) {
+		/* If the slot matches, return it */
+		if (otp_rom[slot].magic == magic)
+			return otp_rom + slot;
+	}
+	/* If we didn't find a matching slot, return a NULL pointer */
+	return NULL;
+}
+
+static int platform_hwversion_read(void)
+{
+	/*
+	 * Scan through the OTP slots looking for the version magic in the final u32.
+	 * We scan forward so lower numbered slots take presidence if the usual slot at the end
+	 * gets messed and needs replacing.
+	 */
+	const otp_slot_s *version_slot = otp_find_magic(0xfeedaca7U);
+	/* If there is no version value present, return that it's not programmed */
+	if (version_slot == NULL)
+		return -2;
+
+	/* Otherwise, validate that the version number programmed is valid */
+	const uint16_t version = (uint16_t)version_slot->data[0U];
+	const uint16_t version_inverted = (uint16_t)(version_slot->data[0U] >> 16U);
+	if (version != (uint16_t)~version_inverted)
+		return -3;
+	if (version == 0U)
+		return -4;
+	/* Otherwise if it's a good hwversion number, return that! */
+	return version;
+}
+
 void platform_init(void)
 {
-	hwversion = 0;
+	hwversion = platform_hwversion_read();
 	SCS_DEMCR |= SCS_DEMCR_VC_MON_EN;
 
 	/* Enable the FPU as we're in hard float mode and defined it to the compiler */
@@ -338,7 +383,7 @@ void platform_request_boot(void)
 	/* Make sure we drive the USB reset condition for at least 10ms */
 	while (!(STK_CSR & STK_CSR_COUNTFLAG))
 		continue;
-	for (size_t count = 0U; count < 10U * SYSTICKMS; ++count) {
+	for (size_t count = 0U; count < 10U * BMD_MS_PER_SYSTICK; ++count) {
 		while (!(STK_CSR & STK_CSR_COUNTFLAG))
 			continue;
 	}

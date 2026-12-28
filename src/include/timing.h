@@ -27,8 +27,8 @@
 #define SYSTICKHZ 1000U
 #endif
 
-#define SYSTICKMS (1000U / SYSTICKHZ)
-#define MORSECNT  ((SYSTICKHZ / 10U) - 1U)
+#define BMD_MS_PER_SYSTICK (1000U / SYSTICKHZ)
+#define MORSECNT           ((SYSTICKHZ / 10U) - 1U)
 
 struct platform_timeout {
 	uint32_t time;

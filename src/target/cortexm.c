@@ -432,6 +432,7 @@ bool cortexm_probe(adiv5_access_port_s *ap)
 		break;
 	case JEP106_MANUFACTURER_ENERGY_MICRO:
 		PROBE(efm32_probe);
+		PROBE(efm32xg2_probe);
 		break;
 	case JEP106_MANUFACTURER_TEXAS:
 		PROBE(msp432p4_probe);
@@ -499,6 +500,7 @@ bool cortexm_probe(adiv5_access_port_s *ap)
 			PROBE(lpc40xx_probe);
 			PROBE(kinetis_probe); /* Older K-series */
 			PROBE(msp432e4_probe);
+			PROBE(hc32f4_probe);                /* HDSC HC32F4 (tested on HC32F460 only) */
 		} else if (target->part_id == 0x4cbU) { /* Cortex-M23 ROM */
 			PROBE(gd32f1_probe);                /* GD32E23x uses GD32F1 peripherals */
 		}

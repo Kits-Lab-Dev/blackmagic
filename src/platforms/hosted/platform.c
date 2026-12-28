@@ -116,7 +116,7 @@ void platform_init(int argc, char **argv)
 {
 #if defined(_WIN32) || defined(__CYGWIN__)
 	SetConsoleOutputCP(CP_UTF8);
-	if (setvbuf(stdout, NULL, _IONBF, 0) < 0) {
+	if (setvbuf(stdout, NULL, _IOLBF, BUFSIZ) < 0) {
 		int err = errno;
 		fprintf(stderr, "%s: %s returns %s\n", __func__, "setvbuf()", strerror(err));
 	}

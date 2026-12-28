@@ -112,6 +112,7 @@ bool riscv32_probe(target_s *const target)
 	switch (target->designer_code) {
 	case JEP106_MANUFACTURER_ANDES:
 		PROBE(gd32vf1_probe);
+		PROBE(hpm_xpi_probe);
 		break;
 	case JEP106_MANUFACTURER_NUCLEI:
 		PROBE(gd32vw5_probe);
@@ -119,12 +120,12 @@ bool riscv32_probe(target_s *const target)
 	case JEP106_MANUFACTURER_RASPBERRY:
 		PROBE(rp2350_probe);
 		break;
+	case JEP106_MANUFACTURER_CLOUDBEAR:
+		PROBE(niiet_probe);
+		break;
 	case JEP106_MANUFACTURER_WCH:
 		PROBE(ch32v003x_probe);
 		PROBE(ch32vx_probe);
-		break;
-	case JEP106_MANUFACTURER_NIIET:
-		PROBE(niiet_probe);
 		break;
 	default:
 		break;

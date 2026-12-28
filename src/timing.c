@@ -22,8 +22,8 @@
 
 void platform_timeout_set(platform_timeout_s *const timeout, uint32_t ms)
 {
-	if (ms < SYSTICKMS)
-		ms = SYSTICKMS;
+	if (ms < BMD_MS_PER_SYSTICK)
+		ms = BMD_MS_PER_SYSTICK;
 	timeout->time = platform_time_ms() + ms;
 }
 

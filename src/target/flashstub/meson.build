@@ -31,6 +31,7 @@
 # Default definitions of the resulting stubs for all this that are harmless for, eg, BMDA
 lmi_stub = []
 efm32_stub = []
+efm32xg2_stub = []
 rp2040_stub = []
 mspm0_stub = []
 
@@ -144,6 +145,49 @@ efm32_stub = custom_target(
 	],
 	input: efm32_stub_bin,
 	output: 'efm32.stub',
+	capture: true,
+)
+
+efm32xg2_stub_elf = executable(
+	'efm32xg2_stub',
+	'efm32xg2.c',
+	c_args: [
+		'-mcpu=cortex-m0plus',
+		stub_build_args,
+	],
+	link_args: [
+		'-mcpu=cortex-m0plus',
+		stub_build_args,
+		'-T', '@0@/efm32.ld'.format(meson.current_source_dir()),
+	],
+	link_depends: files('efm32.ld'),
+	pie: false,
+	install: false,
+)
+
+efm32xg2_stub_bin  = custom_target(
+	'efm32xg2_stub-bin',
+	command: [
+		objcopy,
+		'-Obinary',
+		'-j.text',
+		'@INPUT@',
+		'@OUTPUT@'
+	],
+	input: efm32xg2_stub_elf,
+	output: 'efm32xg2_stub.bin',
+)
+
+efm32xg2_stub = custom_target(
+	'efm32xg2_stub-hex',
+	command: [
+		hexdump,
+		'-v',
+		'-e', '/2 "0x%04X, "',
+		'@INPUT@'
+	],
+	input: efm32xg2_stub_bin,
+	output: 'efm32xg2.stub',
 	capture: true,
 )
 

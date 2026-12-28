@@ -417,18 +417,18 @@ const jtag_dev_descr_s dev_descr[] = {
 		.handler = riscv_jtag_dtm_handler,
 	},
 	{
-		.idcode = 0x00000d5bU,
-		.idmask = 0x0fffffffU,
-#if ENABLE_DEBUG == 1
-		.descr = "NIIET RISC-V debug v0.13.",
-#endif
-		.handler = riscv_jtag_dtm_handler,
-	},
-	{
 		.idcode = 0x00307a6dU,
 		.idmask = 0x0fffffffU,
 #if ENABLE_DEBUG == 1
 		.descr = "Nuclei Systems RISC-V DTM.",
+#endif
+		.handler = riscv_jtag_dtm_handler,
+	},
+	{
+		.idcode = 0x00000d5bU,
+		.idmask = 0x0fffffffU,
+#if ENABLE_DEBUG == 1
+		.descr = "CloudBEAR RISC-V DTM.",
 #endif
 		.handler = riscv_jtag_dtm_handler,
 	},

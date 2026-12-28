@@ -84,8 +84,9 @@ if is_firmware_build
 		'efm': 'Energy Micro parts',
 		'gd32': 'GigaDevice parts',
 		'hc32': 'HC32 parts',
+		'hpmicro': 'Hpmicro series parts',
 		'lpc': 'LPC series parts',
-		'niiet': 'NIIET series parts',
+		'niiet': 'NIIET parts',
 		'mm32': 'MindMotion parts',
 		'nrf': 'nRF series parts',
 		'nxp': 'Kinetis series parts',
@@ -161,6 +162,7 @@ target_riscv = declare_dependency(
 	sources: files(
 		'riscv_debug.c',
 		'riscv_adi_dtm.c',
+		'riscv_gateway_dtm.c',
 	),
 	compile_args: ['-DCONFIG_RISCV=1', '-DCONFIG_RISCV_ACCEL=1'],
 	dependencies: riscv_jtag_dtm,
@@ -190,14 +192,18 @@ target_ch579 = declare_dependency(
 
 target_efm = declare_dependency(
 	sources: files(
-		'efm32.c'
-	) + efm32_stub,
+		'efm32.c',
+		'efm32xg2.c'
+	) + efm32_stub + efm32xg2_stub,
 	compile_args: ['-DCONFIG_EFM32=1'],
 	dependencies: target_cortexm,
 )
 
 target_hc32 = declare_dependency(
-	sources: files('hc32l110.c'),
+	sources: files(
+		'hc32f4.c',
+		'hc32l110.c',
+	),
 	compile_args: ['-DCONFIG_HC32=1'],
 	dependencies: target_cortexm,
 )
@@ -249,6 +255,14 @@ target_nxp = declare_dependency(
 	),
 	compile_args: ['-DCONFIG_NXP=1'],
 	dependencies: target_cortexm,
+)
+
+target_hpmicro = declare_dependency(
+	sources: files(
+		'hpm_xpi.c',
+	),
+	compile_args: ['-DCONFIG_HPM=1'],
+	dependencies: target_riscv32,
 )
 
 target_puya = declare_dependency(
@@ -462,10 +476,11 @@ libbmd_target_deps = [
 	target_efm,
 	target_gd32,
 	target_hc32,
+	target_hpmicro,
 	target_lattice,
 	target_lpc,
-	target_niiet,
 	target_mm32,
+	target_niiet,
 	target_nrf,
 	target_nxp,
 	target_puya,

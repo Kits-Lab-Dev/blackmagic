@@ -320,12 +320,6 @@ static bool s32k3xx_dp_prepare(adiv5_debug_port_s *const dp)
 
 	adiv5_ap_unref(ahb_ap);
 
-	adiv5_access_port_s *mdm_ap = adiv5_new_ap(dp, S32K3xx_MDM_AP);
-	if (!mdm_ap)
-		return false;
-	adi_ap_component_probe(mdm_ap, mdm_ap->base, 0, 0);
-	adiv5_ap_unref(mdm_ap);
-
 	return true;
 }
 #endif
@@ -516,6 +510,17 @@ void adiv5_dp_init(adiv5_debug_port_s *const dp)
 			adiv5_dp_unref(dp);
 			return;
 		}
+	}
+#endif
+
+#ifdef CONFIG_RISCV
+	/*
+	 * A RISC-V DMI gateway AP ignores APBANKSEL, so the IDR read below would hit one of its data registers.
+	 * Identify it at offset 0 instead and skip the AP enumeration.
+	 */
+	if (riscv_adi_gateway_dp_probe(dp)) {
+		adiv5_dp_unref(dp);
+		return;
 	}
 #endif
 
